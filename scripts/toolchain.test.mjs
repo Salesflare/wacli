@@ -13,7 +13,7 @@ test("build and release gates use the preferred Go toolchain without raising the
   assert.equal(RELEASE_GO_TOOLCHAIN, `go${version}`);
   assert.equal(read("Makefile").match(/GOVERSION\)" = (go\S+)/)[1], `go${version}`);
   assert.equal(read(".github/workflows/ci.yml").match(/GOVERSION\)" = "(go[^"]+)"/)[1], `go${version}`);
-  assert.equal(read("Dockerfile").match(/FROM golang:([\d.]+)-alpine@/)[1], version);
+  assert.equal(read("Dockerfile").match(/FROM golang:([\d.]+)-alpine(?:\d+\.\d+)?@/)[1], version);
 });
 
 test("pnpm setup uses the package manifest and hydration pins the same version", () => {
