@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Profile: add `sync --follow --profile-picture-budget N` so read-only `profile picture-info` can look up people's profile pictures through the running sync process, at most N per UTC day (default off). Read-only callers never open the session store; groups, channels, and broadcasts are refused.
+- Profile: allow read-only `profile picture-info` for people and groups through `sync --follow --profile-picture-budget N`, with a shared cap of N per UTC day (default off). Read-only callers never open the session store; channels and broadcasts are refused.
 
 ## 0.25.0 - 2026-10-23
 

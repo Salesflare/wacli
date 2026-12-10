@@ -67,8 +67,8 @@ func TestPictureBudgetCapsPerDayAndSurvivesRestart(t *testing.T) {
 	}
 }
 
-func TestDelegatedPictureOnlyForPeople(t *testing.T) {
-	for _, to := range []string{"120363000000000000@g.us", "status@broadcast", "123@newsletter"} {
+func TestDelegatedPictureRefusesUnsupportedTargets(t *testing.T) {
+	for _, to := range []string{"@g.us", "status@broadcast", "123@newsletter"} {
 		getter := &fakePictureGetter{}
 		budget := newPictureBudget(t.TempDir(), 5)
 		if _, err := executeDelegatedProfilePicture(context.Background(), getter, budget, pictureRequest(to)); err == nil {
@@ -78,52 +78,70 @@ func TestDelegatedPictureOnlyForPeople(t *testing.T) {
 			t.Fatalf("%s: queried or spent budget", to)
 		}
 	}
+}
+
+func TestDelegatedPictureSharesBudgetBetweenPeopleAndGroups(t *testing.T) {
 	getter := &fakePictureGetter{info: &types.ProfilePictureInfo{ID: "9", URL: "https://pps.whatsapp.net/v/x.jpg", Type: "image"}}
-	resp, err := executeDelegatedProfilePicture(context.Background(), getter, newPictureBudget(t.TempDir(), 5), pictureRequest("123456789@lid"))
-	if err != nil || resp.Picture == nil || resp.Picture.URL != "https://pps.whatsapp.net/v/x.jpg" || resp.Picture.ID != "9" {
-		t.Fatalf("lid picture = %+v %v", resp, err)
+	budget := newPictureBudget(t.TempDir(), 2)
+	for i, jid := range []string{"123456789@lid", "120363000000000000@g.us"} {
+		resp, err := executeDelegatedProfilePicture(context.Background(), getter, budget, pictureRequest(jid))
+		if err != nil || resp.Picture == nil || resp.Picture.URL != getter.info.URL || resp.Picture.ID != getter.info.ID || resp.Picture.JID != jid {
+			t.Fatalf("%s picture = %+v %v", jid, resp, err)
+		}
+		if len(getter.calls) != i+1 || getter.calls[i].String() != jid {
+			t.Fatalf("queried %v", getter.calls)
+		}
 	}
-	if getter.calls[0].String() != "123456789@lid" {
-		t.Fatalf("queried %v", getter.calls)
+	_, err := executeDelegatedProfilePicture(context.Background(), getter, budget, pictureRequest("120363000000000001@g.us"))
+	if err == nil || !strings.Contains(err.Error(), "daily profile picture budget of 2 used") || len(getter.calls) != 2 {
+		t.Fatalf("after budget used: error = %v, calls = %v", err, getter.calls)
 	}
 }
 
 func TestDelegatedPictureHiddenOrMissingIsNone(t *testing.T) {
-	for _, cause := range []error{whatsmeow.ErrProfilePictureNotSet, whatsmeow.ErrProfilePictureUnauthorized} {
-		getter := &fakePictureGetter{err: cause}
-		resp, err := executeDelegatedProfilePicture(context.Background(), getter, newPictureBudget(t.TempDir(), 5), pictureRequest("+15551234567"))
-		if err != nil || !resp.OK || resp.Picture == nil || !resp.Picture.None || resp.Picture.JID != "15551234567@s.whatsapp.net" {
-			t.Fatalf("%v: resp = %+v err = %v", cause, resp, err)
+	for raw, jid := range map[string]string{"+15551234567": "15551234567@s.whatsapp.net", "120363000000000000@g.us": "120363000000000000@g.us"} {
+		for _, cause := range []error{whatsmeow.ErrProfilePictureNotSet, whatsmeow.ErrProfilePictureUnauthorized} {
+			getter := &fakePictureGetter{err: cause}
+			resp, err := executeDelegatedProfilePicture(context.Background(), getter, newPictureBudget(t.TempDir(), 5), pictureRequest(raw))
+			if err != nil || !resp.OK || resp.Picture == nil || !resp.Picture.None || resp.Picture.JID != jid {
+				t.Fatalf("%s %v: resp = %+v err = %v", jid, cause, resp, err)
+			}
 		}
 	}
 }
 
 func TestReadOnlyPictureInfoDelegatesWithoutTheStore(t *testing.T) {
 	skipPresenceDelegateSocketTestOnUnsupportedOS(t)
-	storeDir := shortPresenceDelegateStoreDir(t)
-	lk, err := lock.Acquire(storeDir) // the follower owns the store
-	if err != nil {
-		t.Fatalf("lock store: %v", err)
-	}
-	defer lk.Release()
-	server := startPresenceDelegateTestSocket(t, storeDir, func(req sendDelegateRequest) sendDelegateResponse {
-		return sendDelegateResponse{OK: true, Picture: &profilePictureInfoOutput{JID: req.To, ID: "7", URL: "https://pps.whatsapp.net/v/p.jpg"}}
-	})
-	defer server.stop()
-
-	stdout, stderr, err := runPresenceDelegateHelper(t, []string{
-		"--store", storeDir, "--read-only", "--json", "--timeout", "750ms",
-		"profile", "picture-info", "--jid", "+15551234567",
-	})
-	if err != nil {
-		t.Fatalf("picture-info failed: %v stdout=%q stderr=%q", err, stdout, stderr)
-	}
-	req := server.nextRequest(t)
-	if req.Kind != profilePictureKind || req.To != "15551234567@s.whatsapp.net" {
-		t.Fatalf("delegate request = %+v", req)
-	}
-	if !strings.Contains(stdout, `"url":"https://pps.whatsapp.net/v/p.jpg"`) || !strings.Contains(stdout, `"id":"7"`) {
-		t.Fatalf("stdout %q missing picture", stdout)
+	for raw, jid := range map[string]string{"+15551234567": "15551234567@s.whatsapp.net", "120363000000000000@g.us": "120363000000000000@g.us"} {
+		t.Run(jid, func(t *testing.T) {
+			storeDir := shortPresenceDelegateStoreDir(t)
+			lk, err := lock.Acquire(storeDir) // the follower owns the store
+			if err != nil {
+				t.Fatalf("lock store: %v", err)
+			}
+			defer lk.Release()
+			server := startPresenceDelegateTestSocket(t, storeDir, func(req sendDelegateRequest) sendDelegateResponse {
+				return sendDelegateResponse{OK: true, Picture: &profilePictureInfoOutput{JID: req.To, ID: "7", URL: "https://pps.whatsapp.net/v/p.jpg"}}
+			})
+			defer server.stop()
+			stdout, stderr, err := runPresenceDelegateHelper(t, []string{
+				"--store", storeDir, "--read-only", "--json", "--timeout", "750ms",
+				"profile", "picture-info", "--jid", raw,
+			})
+			if err != nil {
+				t.Fatalf("picture-info failed: %v stdout=%q stderr=%q", err, stdout, stderr)
+			}
+			req := server.nextRequest(t)
+			if req.Kind != profilePictureKind || req.To != jid {
+				t.Fatalf("delegate request = %+v", req)
+			}
+			if !strings.Contains(stdout, `"url":"https://pps.whatsapp.net/v/p.jpg"`) || !strings.Contains(stdout, `"id":"7"`) {
+				t.Fatalf("stdout %q missing picture", stdout)
+			}
+			if _, err := os.Stat(filepath.Join(storeDir, "session.db")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("session store not absent: %v", err)
+			}
+		})
 	}
 }
 
@@ -150,17 +168,6 @@ func TestReadOnlyStillRefusesOtherLiveProfileQueries(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(stdout+stderr, "read-only mode") {
 		t.Fatalf("get-about err=%v stdout=%q stderr=%q, want read-only refusal", err, stdout, stderr)
-	}
-}
-
-func TestReadOnlyPictureInfoRefusesGroups(t *testing.T) {
-	storeDir := shortPresenceDelegateStoreDir(t)
-	stdout, stderr, err := runPresenceDelegateHelper(t, []string{
-		"--store", storeDir, "--read-only", "--json", "--timeout", "750ms",
-		"profile", "picture-info", "--jid", "120363000000000000@g.us",
-	})
-	if err == nil || !strings.Contains(stdout+stderr, "people only") {
-		t.Fatalf("group err=%v stdout=%q stderr=%q", err, stdout, stderr)
 	}
 }
 
