@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Security: build source, CI, Docker, and release artifacts with Go 1.27.4 to fix GO-2026-6859 while retaining the Go 1.27.0 source minimum.
 - Profile: allow read-only `profile picture-info` for people and groups through `sync --follow --profile-picture-budget N`, with a shared cap of N per UTC day (default off). Read-only callers never open the session store; channels and broadcasts are refused.
 
 ## 0.25.0 - 2026-10-23
