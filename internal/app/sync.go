@@ -184,10 +184,8 @@ func (a *App) Sync(ctx context.Context, opts SyncOptions) (SyncResult, error) {
 	if err := a.connectForSync(syncCtx, opts); err != nil {
 		return SyncResult{}, err
 	}
-	// Ensure unavailable presence is sent on ALL post-connect exits
-	// (success, error, storage limit, reconnect failure), not just the
-	// success path. The websocket stays alive via DetachSocket, so the
-	// send can complete even after the sync context is cancelled.
+	// Normal mode clears its available presence on all post-connect exits.
+	// Quiet mirrors never announce presence, including when they disconnect.
 	defer func() {
 		ps.mu.Lock()
 		ps.cleanupStarted = true
@@ -195,7 +193,9 @@ func (a *App) Sync(ctx context.Context, opts SyncOptions) (SyncResult, error) {
 		a.wa.RemoveEventHandler(handlerID)
 		// No presence subscription goes out after this device leaves.
 		a.presenceWatch.stopRenewal()
-		a.sendPresenceBounded(types.PresenceUnavailable)
+		if opts.PresenceMode.SendsAvailablePresence() {
+			a.sendPresenceBounded(types.PresenceUnavailable)
+		}
 	}()
 	now = nowUTC().UnixNano()
 	lastEvent.Store(now)

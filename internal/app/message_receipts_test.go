@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -8,6 +9,42 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
+
+func TestQuietSyncReceivesReceiptsWithoutSendingReadOrPresence(t *testing.T) {
+	a := newTestApp(t)
+	f := newFakeWA()
+	a.wa = f
+	chat := types.NewJID("15550100123", types.DefaultUserServer)
+	at := time.Unix(1796904000, 0)
+	if err := a.db.UpsertChat(chat.String(), "dm", "Example", at); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.UpsertMessage(store.UpsertMessageParams{
+		ChatJID: chat.String(), MsgID: "outgoing", Timestamp: at, FromMe: true, Text: "example",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Sync(t.Context(), SyncOptions{
+		Mode: SyncModeOnce, IdleExit: time.Millisecond, PresenceMode: SyncPresenceModeQuiet,
+		AfterConnect: func(context.Context) error {
+			for _, kind := range []types.ReceiptType{types.ReceiptTypeDelivered, types.ReceiptTypeRead, types.ReceiptTypeReadSelf} {
+				f.emit(&events.Receipt{MessageSource: types.MessageSource{Chat: chat},
+					MessageIDs: []types.MessageID{"outgoing"}, Timestamp: at.Add(time.Minute), Type: kind})
+			}
+			return nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if counts, err := a.db.MessageReceipts(chat.String(), "outgoing"); err != nil || counts.Read != 1 {
+		t.Fatalf("receipt not kept: %+v, %v", counts, err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.readReceiptCalls)+len(f.markReadCalls)+f.chatPresenceCalls+len(f.presenceCalls) != 0 {
+		t.Fatal("quiet sync sent read or presence state")
+	}
+}
 
 func TestReceiptStatusNamesTheStatesAMessageTravelsThrough(t *testing.T) {
 	cases := []struct {
