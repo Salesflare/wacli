@@ -189,7 +189,7 @@ func newProfilePictureInfoCmd(flags *rootFlags) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if flags.isReadOnly() {
-				// The one narrow exception to read-only mode: a person's picture,
+				// The one narrow exception to read-only mode: a person's or group's picture,
 				// asked through the running sync process (see profile_picture_delegate.go).
 				target, err := parsePictureTarget(targetRaw)
 				if err != nil {

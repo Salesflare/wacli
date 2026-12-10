@@ -24,8 +24,8 @@ import (
 // read-only caller never opens the store for writing and never connects itself.
 // The follower answers only when started with --profile-picture-budget N, and
 // then at most N queries per UTC day (kept in the store directory so restarts
-// don't reset it). It asks for user pictures only: no groups, channels or
-// broadcasts, and nothing is sent to the person (no message, receipt or presence).
+// don't reset it). It asks for people and group pictures only: no channels or
+// broadcasts, and no message, receipt or presence is sent to the target.
 
 const (
 	profilePictureKind       = "profile_picture_info"
@@ -152,14 +152,16 @@ type profilePictureGetter interface {
 	GetProfilePictureInfo(ctx context.Context, jid types.JID, preview bool, existingID string) (*types.ProfilePictureInfo, error)
 }
 
-// parsePictureTarget accepts a phone number or a user JID (phone or LID), nothing else.
+// parsePictureTarget accepts a phone number, user JID (phone or LID), or group JID.
 func parsePictureTarget(raw string) (types.JID, error) {
 	target, err := parseProfileTarget(raw)
 	if err != nil {
 		return types.JID{}, err
 	}
-	if target.Server != types.DefaultUserServer && target.Server != types.HiddenUserServer {
-		return types.JID{}, fmt.Errorf("profile pictures through sync are for people only, not %s", target.Server)
+	switch target.Server {
+	case types.DefaultUserServer, types.HiddenUserServer, types.GroupServer:
+	default:
+		return types.JID{}, fmt.Errorf("profile pictures through sync are for people and groups only, not %s", target.Server)
 	}
 	if target.User == "" {
 		return types.JID{}, fmt.Errorf("--jid is required")
