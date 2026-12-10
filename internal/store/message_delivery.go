@@ -3,6 +3,11 @@ package store
 // The receipt rows are the source evidence. Keep the furthest aggregate and
 // when it was reached: a late participant must not turn blue ticks gray.
 func migrateMessageDelivery(d *DB) error {
+	hasMessages, err := d.tableExists("messages")
+	if err != nil || !hasMessages {
+		return err
+	}
+
 	tx, err := d.sql.Begin()
 	if err != nil {
 		return err
