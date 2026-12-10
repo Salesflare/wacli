@@ -482,6 +482,9 @@ func TestMigrateLIDToPNPreservesMessageReceipts(t *testing.T) {
 	if err := db.UpsertMessageReceipt(lid, "m2", lid, "delivered", base.Add(time.Minute)); err != nil {
 		t.Fatalf("UpsertMessageReceipt delivered: %v", err)
 	}
+	if err := db.UpsertMessageReceipt(lid, "m2", "100@s.whatsapp.net", "read", base.Add(2*time.Minute)); err != nil {
+		t.Fatalf("UpsertMessageReceipt second recipient: %v", err)
+	}
 	// The phone identity already knows less about the same message.
 	if err := db.UpsertChat(pn, "dm", "Alice", base); err != nil {
 		t.Fatalf("UpsertChat pn: %v", err)
@@ -512,8 +515,13 @@ func TestMigrateLIDToPNPreservesMessageReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MessageReceipts m2: %v", err)
 	}
-	if delivered.Delivered != 1 || delivered.Read != 0 {
-		t.Fatalf("m2 = %+v, want the delivery carried across", delivered)
+	if delivered.Delivered != 2 || delivered.Read != 1 {
+		t.Fatalf("m2 = %+v, want both receipts carried across", delivered)
+	}
+	var state int
+	var ts int64
+	if err := db.sql.QueryRow("SELECT state,ts FROM message_delivery WHERE chat_jid=? AND msg_id='m2'", pn).Scan(&state, &ts); err != nil || state != 1 || ts != base.Add(time.Minute).Unix() {
+		t.Fatalf("m2 delivery = (%d, %d, %v), want the original delivery without a premature read", state, ts, err)
 	}
 	if left := countRows(t, db.sql, `SELECT COUNT(*) FROM message_receipts WHERE chat_jid = ? OR recipient_jid = ?`, lid, lid); left != 0 {
 		t.Fatalf("%d receipts left behind under the lid identity", left)

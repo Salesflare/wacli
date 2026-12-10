@@ -444,6 +444,14 @@ func migrateLIDMessagesToPN(tx *sql.Tx, lidJID, pnJID string) error {
 		return fmt.Errorf("preserve purged lid message tombstones: %w", err)
 	}
 
+	if _, err := tx.Exec(`
+		INSERT INTO message_delivery(chat_jid, msg_id, state, ts)
+		SELECT ?2, msg_id, state, ts FROM message_delivery WHERE chat_jid = ?1
+		ON CONFLICT(chat_jid, msg_id) DO UPDATE SET state=excluded.state, ts=excluded.ts
+		WHERE excluded.state > message_delivery.state
+	`, lidJID, pnJID); err != nil {
+		return fmt.Errorf("carry lid message delivery: %w", err)
+	}
 	if _, err := tx.Exec(`DELETE FROM messages WHERE chat_jid = ?`, lidJID); err != nil {
 		return fmt.Errorf("delete migrated lid messages: %w", err)
 	}
@@ -497,7 +505,8 @@ func migrateLIDMessageReceiptsToPN(tx *sql.Tx, lidJID, pnJID string) error {
 	const rank = `CASE %s.status WHEN 'delivered' THEN 1 WHEN 'read' THEN 2 WHEN 'played' THEN 3 ELSE 0 END`
 	// The recipient is the same person under both identities, in this chat and
 	// in every group they report in, so it is rewritten too: leaving it would
-	// count one recipient twice.
+	// count one recipient twice. Copy deliveries first so the projection sees
+	// known outstanding deliveries before it can promote the message.
 	if _, err := tx.Exec(fmt.Sprintf(`
 		INSERT INTO message_receipts(chat_jid, msg_id, recipient_jid, status, ts)
 		SELECT CASE WHEN chat_jid = ?1 THEN ?2 ELSE chat_jid END,
@@ -506,6 +515,7 @@ func migrateLIDMessageReceiptsToPN(tx *sql.Tx, lidJID, pnJID string) error {
 			status, ts
 		FROM message_receipts
 		WHERE chat_jid = ?1 OR recipient_jid = ?1
+		ORDER BY status <> 'delivered'
 		ON CONFLICT(chat_jid, msg_id, recipient_jid) DO UPDATE SET
 			status = CASE WHEN %s > %s THEN excluded.status ELSE message_receipts.status END,
 			ts = CASE WHEN %s > %s THEN excluded.ts ELSE message_receipts.ts END

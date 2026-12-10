@@ -94,6 +94,7 @@ type fakeWA struct {
 	pinCalls                []fakePinCall
 	muteCalls               []fakeMuteCall
 	markReadCalls           []fakeMarkReadCall
+	chatPresenceCalls       int
 	markReadBeforeApply     func()
 	markReadAfterApply      func()
 	readReceiptCalls        []fakeReadReceiptCall
@@ -692,6 +693,9 @@ func (f *fakeWA) UploadNewsletter(ctx context.Context, data []byte, mediaType wh
 }
 
 func (f *fakeWA) SendChatPresence(ctx context.Context, jid types.JID, state types.ChatPresence, media types.ChatPresenceMedia) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.chatPresenceCalls++
 	return nil
 }
 

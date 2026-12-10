@@ -77,11 +77,8 @@ func TestSyncSendsAvailablePresenceOnPushNameSetting(t *testing.T) {
 	assertPresenceCalls(t, f, types.PresenceAvailable, types.PresenceAvailable, types.PresenceAvailable, types.PresenceUnavailable)
 }
 
-// TestSyncQuietPresenceModeSkipsAvailablePresence verifies the personal-mirror
-// mode does not mark the linked device globally available while sync is live,
-// including the lower-level authenticated-connect path, but still sends
-// unavailable on cleanup as a safe final state.
-func TestSyncQuietPresenceModeSkipsAvailablePresence(t *testing.T) {
+// The personal mirror never sends presence, including on cleanup.
+func TestSyncQuietPresenceModeSendsNoPresence(t *testing.T) {
 	tests := []struct {
 		name          string
 		connectEvents []any
@@ -111,7 +108,7 @@ func TestSyncQuietPresenceModeSkipsAvailablePresence(t *testing.T) {
 				}
 			})
 
-			assertPresenceCalls(t, f, types.PresenceUnavailable)
+			assertPresenceCalls(t, f)
 		})
 	}
 }
@@ -166,7 +163,7 @@ func TestSyncQuietPresenceModeSkipsAvailablePresenceAfterReconnect(t *testing.T)
 	default:
 		t.Fatal("expected StreamReplaced to trigger reconnect")
 	}
-	assertPresenceCalls(t, f, types.PresenceUnavailable)
+	assertPresenceCalls(t, f)
 }
 
 // TestSyncPresenceFailureWarnsAndContinues verifies that a failed presence
