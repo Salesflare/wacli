@@ -15,19 +15,13 @@ func resolvePNToLID(ctx context.Context, cli *whatsmeow.Client, jid types.JID) t
 	if cli == nil || cli.Store == nil {
 		return jid
 	}
-	pn := jid.ToNonAD()
-	if ownPN := cli.Store.GetJID().ToNonAD(); pn == ownPN {
-		if ownLID := cli.Store.GetLID().ToNonAD(); !ownLID.IsEmpty() {
-			return ownLID
-		}
+	if lid := cachedLIDForPN(ctx, cli, jid); !lid.IsEmpty() {
+		return lid
 	}
 	if cli.Store.LIDs == nil {
 		return jid
 	}
-	lid, err := cli.Store.LIDs.GetLIDForPN(ctx, pn)
-	if err == nil && !lid.IsEmpty() {
-		return lid
-	}
+	pn := jid.ToNonAD()
 	info, err := cli.GetUserInfo(ctx, []types.JID{pn})
 	if err == nil {
 		if resolved := info[pn].LID.ToNonAD(); !resolved.IsEmpty() {
@@ -35,6 +29,26 @@ func resolvePNToLID(ctx context.Context, cli *whatsmeow.Client, jid types.JID) t
 		}
 	}
 	return jid
+}
+
+func cachedLIDForPN(ctx context.Context, cli *whatsmeow.Client, jid types.JID) types.JID {
+	if cli == nil || cli.Store == nil {
+		return types.EmptyJID
+	}
+	pn := jid.ToNonAD()
+	if ownPN := cli.Store.GetJID().ToNonAD(); pn == ownPN {
+		if ownLID := cli.Store.GetLID().ToNonAD(); !ownLID.IsEmpty() {
+			return ownLID
+		}
+	}
+	if cli.Store.LIDs == nil {
+		return types.EmptyJID
+	}
+	lid, err := cli.Store.LIDs.GetLIDForPN(ctx, pn)
+	if err != nil {
+		return types.EmptyJID
+	}
+	return lid
 }
 
 func (c *Client) GetUserInfo(ctx context.Context, jids []types.JID) (map[types.JID]types.UserInfo, error) {
@@ -102,6 +116,14 @@ func (c *Client) ResolvePNToLID(ctx context.Context, jid types.JID) types.JID {
 	cli := c.client
 	c.mu.Unlock()
 	return resolvePNToLID(ctx, cli, jid)
+}
+
+// CachedLIDForPN looks up a phone JID without making a network request.
+func (c *Client) CachedLIDForPN(ctx context.Context, jid types.JID) types.JID {
+	c.mu.Lock()
+	cli := c.client
+	c.mu.Unlock()
+	return cachedLIDForPN(ctx, cli, jid)
 }
 
 func BestContactName(info types.ContactInfo) string {

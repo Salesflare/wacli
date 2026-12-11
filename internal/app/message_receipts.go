@@ -44,6 +44,32 @@ func (a *App) chatWithOurself(chat types.JID) bool {
 	return false
 }
 
+// A receipt can name the same direct chat by phone or LID. Prefer the phone
+// key used for new messages, but also try the LID used by older messages.
+func (a *App) directReceiptChatKeys(ctx context.Context, evt *events.Receipt) (string, string) {
+	chat := evt.Chat.ToNonAD()
+	alt := evt.SenderAlt.ToNonAD()
+	if evt.IsFromMe {
+		alt = evt.RecipientAlt.ToNonAD()
+	}
+	if chat.Server == types.HiddenUserServer {
+		if pn := a.canonicalStoreJID(ctx, chat); pn.Server == types.DefaultUserServer {
+			return pn.String(), chat.String()
+		}
+		if alt.Server == types.DefaultUserServer && !alt.IsEmpty() {
+			return alt.String(), chat.String()
+		}
+		return chat.String(), ""
+	}
+	if lid := a.wa.CachedLIDForPN(ctx, chat); !lid.IsEmpty() {
+		return chat.String(), lid.ToNonAD().String()
+	}
+	if alt.Server == types.HiddenUserServer && !alt.IsEmpty() {
+		return chat.String(), alt.String()
+	}
+	return chat.String(), ""
+}
+
 // handleOutgoingReceiptEvent records how far a message of ours has reached,
 // one row per recipient, so a group where one member has read is not mistaken
 // for one where everybody has.
@@ -61,19 +87,30 @@ func (a *App) handleOutgoingReceiptEvent(ctx context.Context, evt *events.Receip
 	if !ok {
 		return nil
 	}
-	chat := canonicalJIDString(a.canonicalStoreJID(ctx, evt.Chat))
-	recipient := evt.Sender
-	if recipient.IsEmpty() {
-		// A direct chat names no participant: the recipient is the chat itself.
-		recipient = evt.Chat
+	direct := !evt.IsGroup && (evt.Chat.Server == types.DefaultUserServer || evt.Chat.Server == types.HiddenUserServer)
+	var chat, alternate, recipientJID string
+	if direct {
+		chat, alternate = a.directReceiptChatKeys(ctx, evt)
+	} else {
+		chat = canonicalJIDString(a.canonicalStoreJID(ctx, evt.Chat))
+		recipient := evt.Sender
+		if recipient.IsEmpty() {
+			recipient = evt.Chat
+		}
+		recipientJID = canonicalJIDString(a.canonicalStoreJID(ctx, recipient))
 	}
-	recipientJID := canonicalJIDString(a.canonicalStoreJID(ctx, recipient))
 	when := evt.Timestamp
 	if when.IsZero() {
 		when = nowUTC()
 	}
 	for _, id := range evt.MessageIDs {
-		if err := a.db.UpsertMessageReceipt(chat, string(id), recipientJID, status, when); err != nil {
+		var err error
+		if direct {
+			err = a.db.UpsertDirectMessageReceipt(chat, alternate, string(id), status, when)
+		} else {
+			err = a.db.UpsertMessageReceipt(chat, string(id), recipientJID, status, when)
+		}
+		if err != nil {
 			a.emitWarning(
 				"message_receipt_store_failed",
 				fmt.Sprintf("warning: failed to store a %s receipt for chat %s: %v", status, chat, err),

@@ -407,6 +407,7 @@ type messageStoreOptions struct {
 	archiveIncoming          bool
 	archiveObservedMS        int64
 	archiveSettingObservedMS int64
+	linkedDeviceSend         bool
 }
 
 func (a *App) storeParsedMessage(ctx context.Context, pm wa.ParsedMessage, options messageStoreOptions) error {
@@ -514,6 +515,7 @@ func (a *App) storeParsedMessage(ctx context.Context, pm wa.ParsedMessage, optio
 		ArchiveIncoming:          options.archiveIncoming,
 		ArchiveObservedMS:        options.archiveObservedMS,
 		ArchiveSettingObservedMS: options.archiveSettingObservedMS,
+		LinkedDeviceSend:         options.linkedDeviceSend,
 		ChatJID:                  chatJID,
 		ChatName:                 chatName,
 		MsgID:                    pm.ID,

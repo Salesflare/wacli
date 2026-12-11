@@ -384,15 +384,22 @@ func (f *fakeWA) ResolveLIDToPN(ctx context.Context, jid types.JID) types.JID {
 }
 
 func (f *fakeWA) ResolvePNToLID(ctx context.Context, jid types.JID) types.JID {
+	if lid := f.CachedLIDForPN(ctx, jid); !lid.IsEmpty() {
+		lid.Device = jid.Device
+		return lid
+	}
+	return jid
+}
+
+func (f *fakeWA) CachedLIDForPN(_ context.Context, jid types.JID) types.JID {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for lid, pn := range f.lids {
 		if pn == jid.ToNonAD() {
-			lid.Device = jid.Device
 			return lid
 		}
 	}
-	return jid
+	return types.EmptyJID
 }
 
 func (f *fakeWA) GetUserInfo(ctx context.Context, jids []types.JID) (map[types.JID]types.UserInfo, error) {

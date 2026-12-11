@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Sync: keep the furthest outgoing delivery and read state with its timestamp. Quiet sync receives these updates without sending read receipts or presence, including at shutdown.
+- Sync: match direct-chat delivery and read receipts across phone and LID addresses, and record sent state for live messages mirrored from another linked device.
 - Security: build source, CI, Docker, and release artifacts with Go 1.27.5 to fix GO-2026-7038, GO-2026-7049, GO-2026-7051, and GO-2026-7052. This retains the fix for GO-2026-6859 and the Go 1.27.0 source minimum.
 - Profile: allow read-only `profile picture-info` for people and groups through `sync --follow --profile-picture-budget N`, with a shared cap of N per UTC day (default off). Read-only callers never open the session store; channels and broadcasts are refused.
 

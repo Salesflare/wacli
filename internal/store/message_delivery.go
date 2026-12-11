@@ -1,5 +1,19 @@
 package store
 
+import "database/sql"
+
+// A live copy from another device is evidence of a send, not a recipient
+// receipt. Leave any stronger evidence (and its timestamp) alone on replay.
+func recordLinkedDeviceSend(tx *sql.Tx, chatJID, msgID string) error {
+	_, err := tx.ExecContext(storeCtx(), `
+		INSERT INTO message_delivery(chat_jid, msg_id, state, ts)
+		SELECT chat_jid, msg_id, 0, ts FROM messages
+		WHERE chat_jid = ? AND msg_id = ? AND from_me = 1
+		ON CONFLICT(chat_jid, msg_id) DO NOTHING
+	`, chatJID, msgID)
+	return err
+}
+
 // The receipt rows are the source evidence. Keep the furthest aggregate and
 // when it was reached: a late participant must not turn blue ticks gray.
 func migrateMessageDelivery(d *DB) error {
