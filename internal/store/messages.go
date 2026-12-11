@@ -14,6 +14,7 @@ import (
 var ErrMessageNotTombstoned = errors.New("message is not tombstoned")
 
 type UpsertMessageParams struct {
+	LinkedDeviceSend         bool
 	ArchiveIncoming          bool
 	ArchiveObservedMS        int64
 	ArchiveSettingObservedMS int64
@@ -138,7 +139,7 @@ func (d *DB) UpsertMessage(p UpsertMessageParams) error {
 		ChatJid_2:       strings.TrimSpace(p.ChatJID),
 		MsgID_2:         strings.TrimSpace(p.MsgID),
 	}
-	if !p.ArchiveIncoming {
+	if !p.ArchiveIncoming && !p.LinkedDeviceSend {
 		return d.q.UpsertMessage(storeCtx(), params)
 	}
 	tx, err := d.sql.Begin()
@@ -148,11 +149,18 @@ func (d *DB) UpsertMessage(p UpsertMessageParams) error {
 	defer tx.Rollback()
 	// Decide and write under the writer lock before reading message state.
 	// A deferred read-then-write transaction can fail with SQLITE_BUSY_SNAPSHOT.
-	if err := recordChatArchiveIncoming(tx, p.ChatJID, p.MsgID, p.Timestamp, p.ArchiveObservedMS, p.ArchiveSettingObservedMS, false); err != nil {
-		return err
+	if p.ArchiveIncoming {
+		if err := recordChatArchiveIncoming(tx, p.ChatJID, p.MsgID, p.Timestamp, p.ArchiveObservedMS, p.ArchiveSettingObservedMS, false); err != nil {
+			return err
+		}
 	}
 	if err := d.q.WithTx(tx).UpsertMessage(storeCtx(), params); err != nil {
 		return err
+	}
+	if p.LinkedDeviceSend {
+		if err := recordLinkedDeviceSend(tx, p.ChatJID, p.MsgID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

@@ -629,7 +629,12 @@ func (a *App) handleLiveSyncMessage(ctx context.Context, opts SyncOptions, v *ev
 		}
 	}
 	incrementUnread := a.shouldIncrementLiveUnread(ctx, pm)
-	storeOptions := messageStoreOptions{archiveIncoming: incrementUnread && !pm.Edited && !archiveDisabled, archiveObservedMS: observedArchiveMS, archiveSettingObservedMS: observedSettingMS}
+	storeOptions := messageStoreOptions{
+		archiveIncoming:          incrementUnread && !pm.Edited && !archiveDisabled,
+		archiveObservedMS:        observedArchiveMS,
+		archiveSettingObservedMS: observedSettingMS,
+		linkedDeviceSend:         v.Info.DeviceSentMeta != nil && pm.FromMe && pm.HasContent() && !pm.Edited && !pm.Revoked,
+	}
 	stored := false
 	if storeOptions.archiveIncoming {
 		if ticket, queued := a.appStatePersist.reserveAfterPending(); queued {

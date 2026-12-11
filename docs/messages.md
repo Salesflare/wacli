@@ -140,13 +140,13 @@ wacli --read-only --json messages list --sender "Ada" --limit 100
 
 Messages you sent carry `DeliveredTo` and `ReadBy`: how many recipients reported the message delivered, and how many of those went on to read it. A direct chat counts one recipient; a group counts one per participant who reported, so a chat where everybody has read is distinguishable from one where a single member has. Playing a voice note counts as reading it, and a state never moves backwards.
 
-Local mirrors can read `message_delivery` in `wacli.db` by `chat_jid` and `msg_id`. No row means there is no observed receipt. State 1 is delivered; state 2 is read by everyone whose receipt was known when the state advanced. A later participant's delivery cannot lower the state. `ts` is the receipt time (Unix seconds) for that state.
+Local mirrors can read `message_delivery` in `wacli.db` by `chat_jid` and `msg_id`. State `0` means sync observed a live copy of the outgoing message from another linked device. This is evidence of a send and does not count as recipient delivery. State `1` is delivered; state `2` is read by everyone whose receipt was known when the state advanced. A later receipt or message replay cannot lower the state. `ts` is the message time for state `0` and the receipt time for states `1` and `2`, in Unix seconds. No row means neither a live linked-device send nor a receipt was recorded.
 
 When an older message archive is opened for writing, the upgrade fills `message_delivery` from receipts already saved for outgoing messages. A read-only open does not run this upgrade.
 
-`messages show` reports the same two counts, and an identity migration from a `@lid` chat to its phone number carries the reports with their messages, counting a recipient that reported under both identities once.
+`messages show` reports the same two counts. Sync can match a direct-chat receipt to the stored message by either phone or LID when WhatsApp supplies both addresses or the session already has the mapping. The contact counts once even if multiple devices report. An identity migration from a `@lid` chat to its phone number carries the reports with their messages.
 
-Only reports that arrive while `sync` is connected are kept: WhatsApp announces each one once and does not repeat it. Messages sent before a store started keeping them, or while nothing was connected, stay at zero on both counts, which means "sent, nothing reported" rather than "not delivered". Your own notes chat receives no report at all, since the only recipient is the account itself. Reports about incoming messages are not kept: they say nothing about your own.
+Only receipts that WhatsApp forwards to the sync device for messages already in the store can be recorded. Zero counts mean no recipient receipt was recorded. Sync does not infer delivery from history or from a linked-device send. Reports about incoming messages are not counted as outgoing delivery.
 
 ## Media captions
 

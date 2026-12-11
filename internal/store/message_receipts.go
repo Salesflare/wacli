@@ -12,12 +12,25 @@ var receiptRank = map[string]int{"delivered": 1, "read": 2, "played": 3}
 
 // UpsertMessageReceipt records what one recipient reported about one message.
 func (d *DB) UpsertMessageReceipt(chatJID, msgID, recipientJID, status string, ts time.Time) error {
+	recipientJID = strings.TrimSpace(recipientJID)
+	if recipientJID == "" {
+		return fmt.Errorf("recipient JID is required")
+	}
+	return d.upsertMessageReceipt(chatJID, "", msgID, recipientJID, status, ts)
+}
+
+// UpsertDirectMessageReceipt tries the preferred chat and then its known alias.
+// The matched chat is also the recipient, regardless of which device reported.
+func (d *DB) UpsertDirectMessageReceipt(chatJID, alternateChatJID, msgID, status string, ts time.Time) error {
+	return d.upsertMessageReceipt(chatJID, alternateChatJID, msgID, "", status, ts)
+}
+
+func (d *DB) upsertMessageReceipt(chatJID, alternateChatJID, msgID, recipientJID, status string, ts time.Time) error {
 	chatJID = strings.TrimSpace(chatJID)
 	msgID = strings.TrimSpace(msgID)
-	recipientJID = strings.TrimSpace(recipientJID)
 	status = strings.ToLower(strings.TrimSpace(status))
-	if chatJID == "" || msgID == "" || recipientJID == "" {
-		return fmt.Errorf("chat JID, message ID and recipient JID are required")
+	if chatJID == "" || msgID == "" {
+		return fmt.Errorf("chat JID and message ID are required")
 	}
 	rank, ok := receiptRank[status]
 	if !ok {
@@ -27,14 +40,15 @@ func (d *DB) UpsertMessageReceipt(chatJID, msgID, recipientJID, status string, t
 	// report about anything else says nothing about our own ticks.
 	_, err := d.sql.ExecContext(storeCtx(), `
 		INSERT INTO message_receipts(chat_jid, msg_id, recipient_jid, status, ts)
-		SELECT ?, ?, ?, ?, ?
-		WHERE EXISTS (SELECT 1 FROM messages WHERE chat_jid = ? AND msg_id = ? AND from_me = 1)
+		SELECT chat_jid, msg_id, COALESCE(NULLIF(?, ''), chat_jid), ?, ?
+		FROM messages WHERE chat_jid IN (?, ?) AND msg_id = ? AND from_me = 1
+		ORDER BY chat_jid = ? DESC LIMIT 1
 		ON CONFLICT(chat_jid, msg_id, recipient_jid) DO UPDATE SET
 			status = excluded.status,
 			ts = excluded.ts
 		WHERE ? > CASE message_receipts.status
 			WHEN 'delivered' THEN 1 WHEN 'read' THEN 2 WHEN 'played' THEN 3 ELSE 0 END
-	`, chatJID, msgID, recipientJID, status, unix(ts), chatJID, msgID, rank)
+	`, recipientJID, status, unix(ts), chatJID, alternateChatJID, msgID, chatJID, rank)
 	return err
 }
 
