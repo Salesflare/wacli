@@ -106,6 +106,43 @@ func TestOutgoingReceiptsAreStoredPerRecipient(t *testing.T) {
 	}
 }
 
+func TestDirectReceiptAdvancesLegacyLIDDeviceRow(t *testing.T) {
+	a := newTestApp(t)
+	a.wa = newFakeWA()
+	chat := types.JID{User: "1234000001", Server: types.HiddenUserServer}
+	device := chat
+	device.Device = 1
+	at := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+	if err := a.db.UpsertChat(chat.String(), "dm", "Alice", at); err != nil {
+		t.Fatalf("UpsertChat: %v", err)
+	}
+	if err := a.db.UpsertMessage(store.UpsertMessageParams{
+		ChatJID: chat.String(), MsgID: "m1", Timestamp: at, FromMe: true, Text: "hello",
+	}); err != nil {
+		t.Fatalf("UpsertMessage: %v", err)
+	}
+	if err := a.db.UpsertMessageReceipt(chat.String(), "m1", device.String(), "delivered", at.Add(time.Minute)); err != nil {
+		t.Fatalf("legacy device receipt: %v", err)
+	}
+
+	if err := a.handleOutgoingReceiptEvent(t.Context(), &events.Receipt{
+		MessageSource: types.MessageSource{Chat: chat, Sender: device},
+		MessageIDs:    []types.MessageID{"m1"},
+		Timestamp:     at.Add(2 * time.Minute),
+		Type:          types.ReceiptTypeRead,
+	}); err != nil {
+		t.Fatalf("handleOutgoingReceiptEvent: %v", err)
+	}
+
+	counts, err := a.db.MessageReceipts(chat.String(), "m1")
+	if err != nil {
+		t.Fatalf("MessageReceipts: %v", err)
+	}
+	if counts.Delivered != 1 || counts.Read != 1 {
+		t.Fatalf("counts = %+v, want the legacy device row advanced as one read", counts)
+	}
+}
+
 func TestDirectReceiptWithoutAParticipantCountsTheChat(t *testing.T) {
 	a := newTestApp(t)
 	a.wa = newFakeWA()

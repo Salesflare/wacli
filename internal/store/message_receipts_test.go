@@ -132,3 +132,112 @@ func TestMessageListCarriesReceiptCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectReceiptMergesLegacyDeviceRows(t *testing.T) {
+	db := openTestDB(t)
+	chat := "1234000001@lid"
+	device := "1234000001:1@lid"
+	otherDevice := "1234000001:2@lid"
+	at := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+	seedOutgoing(t, db, chat, "m1", at)
+
+	if err := db.UpsertMessageReceipt(chat, "m1", device, "delivered", at.Add(time.Minute)); err != nil {
+		t.Fatalf("legacy device delivery: %v", err)
+	}
+	if err := db.UpsertMessageReceipt(chat, "m1", otherDevice, "delivered", at.Add(2*time.Minute)); err != nil {
+		t.Fatalf("second device delivery: %v", err)
+	}
+	if err := db.UpsertDirectMessageReceipt(chat, "", "m1", "read", at.Add(3*time.Minute)); err != nil {
+		t.Fatalf("direct read: %v", err)
+	}
+
+	counts, err := db.MessageReceipts(chat, "m1")
+	if err != nil {
+		t.Fatalf("MessageReceipts: %v", err)
+	}
+	if counts.Delivered != 1 || counts.Read != 1 {
+		t.Fatalf("counts = %+v, want one recipient counted as read", counts)
+	}
+
+	var n int
+	var recipient, status string
+	if err := db.sql.QueryRow(`SELECT COUNT(*), MAX(recipient_jid), MAX(status) FROM message_receipts WHERE chat_jid = ? AND msg_id = ?`, chat, "m1").Scan(&n, &recipient, &status); err != nil {
+		t.Fatalf("inspect receipts: %v", err)
+	}
+	if n != 1 || recipient != chat || status != "read" {
+		t.Fatalf("rows = (%d, %q, %q), want one %s read", n, recipient, status, chat)
+	}
+
+	var state int
+	if err := db.sql.QueryRow(`SELECT state FROM message_delivery WHERE chat_jid = ? AND msg_id = ?`, chat, "m1").Scan(&state); err != nil || state != 2 {
+		t.Fatalf("message_delivery state = (%d, %v), want 2", state, err)
+	}
+
+	if err := db.UpsertDirectMessageReceipt(chat, "", "m1", "delivered", at.Add(4*time.Minute)); err != nil {
+		t.Fatalf("late delivery: %v", err)
+	}
+	counts, _ = db.MessageReceipts(chat, "m1")
+	if counts.Read != 1 {
+		t.Fatalf("after a late delivery = %+v, want the read kept", counts)
+	}
+}
+
+func TestDirectReceiptKeepsLegacyDeviceRead(t *testing.T) {
+	db := openTestDB(t)
+	chat := "1234000001@lid"
+	device := "1234000001:1@lid"
+	at := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+	seedOutgoing(t, db, chat, "m1", at)
+
+	if err := db.UpsertMessageReceipt(chat, "m1", device, "read", at.Add(time.Minute)); err != nil {
+		t.Fatalf("legacy device read: %v", err)
+	}
+	if err := db.UpsertDirectMessageReceipt(chat, "", "m1", "delivered", at.Add(2*time.Minute)); err != nil {
+		t.Fatalf("late direct delivery: %v", err)
+	}
+
+	counts, err := db.MessageReceipts(chat, "m1")
+	if err != nil || counts.Delivered != 1 || counts.Read != 1 {
+		t.Fatalf("counts = %+v, err = %v; want the legacy read kept on one recipient", counts, err)
+	}
+}
+
+func TestDirectReceiptMergesLegacyDeviceRowOnPhoneChat(t *testing.T) {
+	db := openTestDB(t)
+	pn := "15550100123@s.whatsapp.net"
+	lid := "1234000001@lid"
+	device := "1234000001:1@lid"
+	at := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+	seedOutgoing(t, db, pn, "m1", at)
+
+	if err := db.UpsertMessageReceipt(pn, "m1", device, "delivered", at.Add(time.Minute)); err != nil {
+		t.Fatalf("legacy lid device delivery: %v", err)
+	}
+	if err := db.UpsertDirectMessageReceipt(pn, lid, "m1", "read", at.Add(2*time.Minute)); err != nil {
+		t.Fatalf("direct read: %v", err)
+	}
+
+	counts, err := db.MessageReceipts(pn, "m1")
+	if err != nil || counts.Delivered != 1 || counts.Read != 1 {
+		t.Fatalf("counts = %+v, err = %v; want one recipient counted as read", counts, err)
+	}
+}
+
+func TestGroupReceiptsKeepDeviceQualifiedRecipients(t *testing.T) {
+	db := openTestDB(t)
+	group := "999@g.us"
+	at := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+	seedOutgoing(t, db, group, "g1", at)
+
+	if err := db.UpsertMessageReceipt(group, "g1", "1234000001:1@lid", "delivered", at.Add(time.Minute)); err != nil {
+		t.Fatalf("device receipt: %v", err)
+	}
+	if err := db.UpsertMessageReceipt(group, "g1", "1234000001@lid", "read", at.Add(2*time.Minute)); err != nil {
+		t.Fatalf("bare receipt: %v", err)
+	}
+
+	counts, err := db.MessageReceipts(group, "g1")
+	if err != nil || counts.Delivered != 2 || counts.Read != 1 {
+		t.Fatalf("counts = %+v, err = %v; want two group recipients", counts, err)
+	}
+}
