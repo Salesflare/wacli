@@ -48,6 +48,7 @@ var schemaMigrations = []migration{
 	{version: 32, name: "message receipt retrieval revisions", up: migrateReceiptRetrieval},
 	{version: 33, name: "ordered chat auto-unarchive", up: migrateChatAutoUnarchive},
 	{version: 34, name: "monotonic outgoing message delivery", up: migrateMessageDelivery},
+	{version: 35, name: "message associations", up: migrateMessageAssociations},
 }
 
 func migratePlaceholderChatActivity(d *DB) error {

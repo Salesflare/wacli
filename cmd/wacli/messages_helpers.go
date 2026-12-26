@@ -159,6 +159,9 @@ func getMessageByChatFilter(db *store.DB, chatJIDs []string, id string) (store.M
 				m.DeliveredTo = counts.Delivered
 				m.ReadBy = counts.Read
 			}
+			if parent, kind, aerr := db.MessageAssociation(m.ChatJID, m.MsgID); aerr == nil {
+				m.ParentMsgID, m.AssociationType = parent, kind
+			}
 			return m, nil
 		}
 		if !isNoRows(err) {

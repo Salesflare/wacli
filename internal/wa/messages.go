@@ -96,7 +96,12 @@ type ParsedMessage struct {
 	Starred          bool
 	Edited           bool
 	Revoked          bool
-	Call             *ParsedCallEvent
+	// ParentMsgID and Association say which message this one belongs to and how,
+	// as WhatsApp names it: HD_IMAGE_DUAL_UPLOAD for the sharp copy of a photo
+	// sent just before it, MEDIA_ALBUM for a photo of an album.
+	ParentMsgID string
+	Association string
+	Call        *ParsedCallEvent
 	// UnhandledPayload names the populated waE2E.Message field when parsing
 	// extracted no content at all. Empty when the message was understood.
 	UnhandledPayload string
@@ -207,6 +212,7 @@ func extractWAProto(m *waProto.Message, pm *ParsedMessage) *waProto.Message {
 		return nil
 	}
 
+	extractAssociation(m, pm)
 	if deviceSent := m.GetDeviceSentMessage(); deviceSent.GetMessage() != nil {
 		applyDeviceSentDestination(deviceSent.GetDestinationJID(), pm)
 		return extractWAProto(deviceSent.GetMessage(), pm)
@@ -269,6 +275,18 @@ func extractWAProto(m *waProto.Message, pm *ParsedMessage) *waProto.Message {
 		pm.IsForwarded = ctx.GetIsForwarded() || pm.ForwardingScore > 0
 	}
 	return m
+}
+
+// extractAssociation runs at every wrapper level: the association sits on the
+// message that holds the media or on a wrapper around it.
+func extractAssociation(m *waProto.Message, pm *ParsedMessage) {
+	assoc := m.GetMessageContextInfo().GetMessageAssociation()
+	parent := strings.TrimSpace(assoc.GetParentMessageKey().GetID())
+	if parent == "" || assoc.AssociationType == nil {
+		return
+	}
+	pm.ParentMsgID = parent
+	pm.Association = assoc.GetAssociationType().String()
 }
 
 func applyDeviceSentDestination(destination string, pm *ParsedMessage) {
