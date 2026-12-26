@@ -36,11 +36,11 @@ func TestMessageAssociationSurvivesReplayAndIdentityMigration(t *testing.T) {
 				parent, kind = "normal", "HD_IMAGE_DUAL_UPLOAD"
 			}
 			gotParent, gotKind, err := db.MessageAssociation(chat, m.MsgID)
-			if err != nil || m.Association == nil || gotKind == nil {
-				t.Fatalf("%s: association missing: list %v, one %v, %v", m.MsgID, m.Association, gotKind, err)
+			if err != nil || m.AssociationType == nil || gotKind == nil {
+				t.Fatalf("%s: association missing: list %v, one %v, %v", m.MsgID, m.AssociationType, gotKind, err)
 			}
-			if m.ParentMsgID != parent || *m.Association != kind || gotParent != parent || *gotKind != kind {
-				t.Errorf("%s: list (%q, %q), one (%q, %q), want (%q, %q)", m.MsgID, m.ParentMsgID, *m.Association, gotParent, *gotKind, parent, kind)
+			if m.ParentMsgID != parent || *m.AssociationType != kind || gotParent != parent || *gotKind != kind {
+				t.Errorf("%s: list (%q, %q), one (%q, %q), want (%q, %q)", m.MsgID, m.ParentMsgID, *m.AssociationType, gotParent, *gotKind, parent, kind)
 			}
 		}
 	}
@@ -67,7 +67,7 @@ func TestOlderStoreReadsWithoutAssociations(t *testing.T) {
 		t.Fatal(err)
 	}
 	msgs, err := db.ListMessages(ListMessagesParams{ChatJID: chat, Limit: 10})
-	if err != nil || len(msgs) != 1 || msgs[0].ParentMsgID != "" || msgs[0].Association != nil {
+	if err != nil || len(msgs) != 1 || msgs[0].ParentMsgID != "" || msgs[0].AssociationType != nil {
 		t.Fatalf("older store: %+v, %v", msgs, err)
 	}
 	if _, kind, err := db.MessageAssociation(chat, "photo"); err != nil || kind != nil {

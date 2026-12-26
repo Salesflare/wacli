@@ -46,11 +46,11 @@ func TestFollowListsTheSharpCopyWithItsParent(t *testing.T) {
 	}
 	for _, row := range rows {
 		m := row.(map[string]any)
-		if m["MsgID"] == "sharp" && (m["parent_msg_id"] != "normal" || m["association"] != "HD_IMAGE_DUAL_UPLOAD") {
-			t.Errorf("sharp copy: parent=%v association=%v", m["parent_msg_id"], m["association"])
+		if m["MsgID"] == "sharp" && (m["ParentMsgID"] != "normal" || m["AssociationType"] != "HD_IMAGE_DUAL_UPLOAD") {
+			t.Errorf("sharp copy: parent=%v association=%v", m["ParentMsgID"], m["AssociationType"])
 		}
-		if _, has := m["parent_msg_id"]; has != (m["MsgID"] == "sharp") {
-			t.Errorf("%v: parent_msg_id present = %v", m["MsgID"], has)
+		if _, has := m["ParentMsgID"]; has != (m["MsgID"] == "sharp") {
+			t.Errorf("%v: ParentMsgID present = %v", m["MsgID"], has)
 		}
 	}
 }
