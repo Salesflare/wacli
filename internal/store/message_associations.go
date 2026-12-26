@@ -19,7 +19,15 @@ func migrateMessageAssociations(d *DB) error {
 			kind TEXT NOT NULL,
 			PRIMARY KEY (chat_jid, msg_id),
 			FOREIGN KEY (chat_jid, msg_id) REFERENCES messages(chat_jid, msg_id) ON DELETE CASCADE
-		)
+		);
+		-- A replay can add the link to a stored message without changing its row:
+		-- a message change like any other, for cursors and the change journal.
+		CREATE TRIGGER IF NOT EXISTS message_associations_added AFTER INSERT ON message_associations BEGIN
+			UPDATE retrieval_state SET revision = revision + 1 WHERE id = 1;
+			INSERT INTO message_changes(recorded_at, operation, chat_jid, msg_id, message_ts)
+			SELECT CAST(strftime('%s','now') AS INTEGER), 'upsert', m.chat_jid, m.msg_id, m.ts FROM messages m
+			WHERE m.chat_jid = new.chat_jid AND m.msg_id = new.msg_id AND (SELECT suppress FROM change_state WHERE id = 1) = 0;
+		END;
 	`)
 	return err
 }
@@ -29,7 +37,8 @@ func migrateMessageAssociations(d *DB) error {
 func recordMessageAssociation(tx *sql.Tx, chatJID, msgID, parentMsgID, kind string) error {
 	_, err := tx.ExecContext(storeCtx(), `
 		INSERT INTO message_associations(chat_jid, msg_id, parent_msg_id, kind)
-		SELECT chat_jid, msg_id, ?, ? FROM messages WHERE chat_jid = ? AND msg_id = ? AND msg_id <> ?
+		SELECT chat_jid, msg_id, ?, ? FROM messages
+		WHERE chat_jid = ? AND msg_id = ? AND msg_id <> ? AND payload_purged_at IS NULL
 		ON CONFLICT(chat_jid, msg_id) DO NOTHING
 	`, strings.TrimSpace(parentMsgID), strings.TrimSpace(kind), strings.TrimSpace(chatJID), strings.TrimSpace(msgID), strings.TrimSpace(parentMsgID))
 	return err

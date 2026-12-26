@@ -80,3 +80,67 @@ func TestOlderStoreReadsWithoutAssociations(t *testing.T) {
 		t.Fatal("opening for writing did not add the table")
 	}
 }
+
+func TestMessageAssociationFollowsPurgeReplayAndContext(t *testing.T) {
+	db := mustOpen(t, filepath.Join(t.TempDir(), "wacli.db"))
+	defer db.Close()
+	const lid, pn, kind = "1234000001@lid", "15550100123@s.whatsapp.net", "HD_IMAGE_DUAL_UPLOAD"
+	at := time.Unix(1796904000, 0)
+	put := func(chat, id, parent string) {
+		t.Helper()
+		p := UpsertMessageParams{ChatJID: chat, MsgID: id, SenderJID: chat, Timestamp: at, MediaType: "image"}
+		if parent != "" {
+			p.ParentMsgID, p.Association = parent, kind
+		}
+		if err := db.UpsertMessage(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	has := func(chat, id, want string) {
+		t.Helper()
+		if got, _, err := db.MessageAssociation(chat, id); err != nil || got != want {
+			t.Fatalf("%s %s: parent %q, %v, want %q", chat, id, got, err, want)
+		}
+	}
+	for _, chat := range []string{lid, pn} {
+		if err := db.UpsertChat(chat, "dm", "Sam", at); err != nil {
+			t.Fatal(err)
+		}
+		put(chat, "normal", "")
+		put(chat, "sharp", "")
+	}
+
+	// a replay that brings the link is a change of the stored message
+	start, err := db.MessageChanges("", true, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(pn, "sharp", "normal")
+	page, err := db.MessageChanges(start.NextCheckpoint, false, 10)
+	if err != nil || len(page.Changes) != 1 || page.Changes[0].MsgID != "sharp" {
+		t.Fatalf("changes after the link came: %+v, %v", page.Changes, err)
+	}
+	msgs, err := db.MessageContext(pn, "sharp", 1, 0)
+	if err != nil || len(msgs) != 2 || msgs[1].ParentMsgID != "normal" || msgs[1].AssociationType == nil || *msgs[1].AssociationType != kind {
+		t.Fatalf("context: %+v, %v", msgs, err)
+	}
+
+	// purged: the link goes, and neither a replay nor the chat's other identity brings it back
+	if err := db.MarkMessageRevoked(pn, "sharp"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PurgeMessage(pn, "sharp"); err != nil {
+		t.Fatal(err)
+	}
+	has(pn, "sharp", "")
+	put(pn, "sharp", "normal")
+	has(pn, "sharp", "")
+	put(lid, "sharp", "normal")
+	if _, err := db.sql.Exec(`DELETE FROM messages WHERE chat_jid = ? AND msg_id = 'sharp'`, pn); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MigrateLIDToPN(lid, pn); err != nil {
+		t.Fatal(err)
+	}
+	has(pn, "sharp", "")
+}

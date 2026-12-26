@@ -356,6 +356,7 @@ func (d *DB) PurgeMessage(chatJID, msgID string) error {
 		`DELETE FROM starred WHERE chat_jid = ? AND msg_id = ?`,
 		`DELETE FROM message_local_media_aliases WHERE chat_jid = ? AND msg_id = ?`,
 		`DELETE FROM message_locations WHERE chat_jid = ? AND msg_id = ?`,
+		`DELETE FROM message_associations WHERE chat_jid = ? AND msg_id = ?`,
 	} {
 		args := []any{chatJID, msgID}
 		if strings.Contains(stmt, "vote_msg_id") {
@@ -633,6 +634,11 @@ func (d *DB) MessageContext(chatJID, msgID string, before, after int) ([]Message
 	out = append(out, beforeMessages...)
 	out = append(out, target)
 	out = append(out, afterMessages...)
+	for i := range out {
+		if out[i].ParentMsgID, out[i].AssociationType, err = d.MessageAssociation(out[i].ChatJID, out[i].MsgID); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 
