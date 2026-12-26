@@ -56,7 +56,7 @@ func TestOlderStoreReadsWithoutAssociations(t *testing.T) {
 	legacy := mustOpen(t, path)
 	const chat = "15550100123@s.whatsapp.net"
 	seedOutgoing(t, legacy, chat, "photo", time.Unix(1796904000, 0))
-	if _, err := legacy.sql.Exec(`DROP TABLE message_associations; DELETE FROM schema_migrations WHERE version = 35`); err != nil {
+	if _, err := legacy.sql.Exec(`DROP TRIGGER message_associations_purged; DROP TABLE message_associations; DELETE FROM schema_migrations WHERE version = 35`); err != nil {
 		t.Fatal(err)
 	}
 	if err := legacy.Close(); err != nil {
@@ -135,6 +135,20 @@ func TestMessageAssociationFollowsPurgeReplayAndContext(t *testing.T) {
 	has(pn, "sharp", "")
 	put(pn, "sharp", "normal")
 	has(pn, "sharp", "")
+
+	// a deleted message gets no link, and so no change that reads as it being back
+	put(pn, "gone", "")
+	if err := db.MarkMessageRevoked(pn, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	if start, err = db.MessageChanges("", true, 1); err != nil {
+		t.Fatal(err)
+	}
+	put(pn, "gone", "normal")
+	has(pn, "gone", "")
+	if page, err = db.MessageChanges(start.NextCheckpoint, false, 10); err != nil || len(page.Changes) != 0 {
+		t.Fatalf("changes for a deleted message: %+v, %v", page.Changes, err)
+	}
 	put(lid, "sharp", "normal")
 	if _, err := db.sql.Exec(`DELETE FROM messages WHERE chat_jid = ? AND msg_id = 'sharp'`, pn); err != nil {
 		t.Fatal(err)

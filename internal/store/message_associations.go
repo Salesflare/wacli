@@ -28,17 +28,23 @@ func migrateMessageAssociations(d *DB) error {
 			SELECT CAST(strftime('%s','now') AS INTEGER), 'upsert', m.chat_jid, m.msg_id, m.ts FROM messages m
 			WHERE m.chat_jid = new.chat_jid AND m.msg_id = new.msg_id AND (SELECT suppress FROM change_state WHERE id = 1) = 0;
 		END;
+		-- However a message is purged, also by an older version, its link goes too.
+		CREATE TRIGGER IF NOT EXISTS message_associations_purged AFTER UPDATE OF payload_purged_at ON messages
+		WHEN new.payload_purged_at IS NOT NULL BEGIN
+			DELETE FROM message_associations WHERE chat_jid = new.chat_jid AND msg_id = new.msg_id;
+		END;
 	`)
 	return err
 }
 
 // recordMessageAssociation keeps what a message belongs to. WhatsApp sets it once,
-// so a replay changes nothing.
+// so a replay changes nothing. A deleted message gets none.
 func recordMessageAssociation(tx *sql.Tx, chatJID, msgID, parentMsgID, kind string) error {
 	_, err := tx.ExecContext(storeCtx(), `
 		INSERT INTO message_associations(chat_jid, msg_id, parent_msg_id, kind)
 		SELECT chat_jid, msg_id, ?, ? FROM messages
-		WHERE chat_jid = ? AND msg_id = ? AND msg_id <> ? AND payload_purged_at IS NULL
+		WHERE chat_jid = ? AND msg_id = ? AND msg_id <> ?
+			AND payload_purged_at IS NULL AND deleted_at IS NULL AND revoked = 0 AND deleted_for_me = 0
 		ON CONFLICT(chat_jid, msg_id) DO NOTHING
 	`, strings.TrimSpace(parentMsgID), strings.TrimSpace(kind), strings.TrimSpace(chatJID), strings.TrimSpace(msgID), strings.TrimSpace(parentMsgID))
 	return err
