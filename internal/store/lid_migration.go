@@ -452,6 +452,13 @@ func migrateLIDMessagesToPN(tx *sql.Tx, lidJID, pnJID string) error {
 	`, lidJID, pnJID); err != nil {
 		return fmt.Errorf("carry lid message delivery: %w", err)
 	}
+	if _, err := tx.Exec(`
+		INSERT INTO message_associations(chat_jid, msg_id, parent_msg_id, kind)
+		SELECT ?2, msg_id, parent_msg_id, kind FROM message_associations WHERE chat_jid = ?1
+		ON CONFLICT(chat_jid, msg_id) DO NOTHING
+	`, lidJID, pnJID); err != nil {
+		return fmt.Errorf("carry lid message associations: %w", err)
+	}
 	if _, err := tx.Exec(`DELETE FROM messages WHERE chat_jid = ?`, lidJID); err != nil {
 		return fmt.Errorf("delete migrated lid messages: %w", err)
 	}

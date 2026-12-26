@@ -107,6 +107,11 @@ type Message struct {
 	// includes every message stored before receipts were kept.
 	DeliveredTo int
 	ReadBy      int
+	// The message this one belongs to and how, as WhatsApp names it.
+	// Association is empty when it belongs to none, and nil from a store that
+	// does not keep it, so a reader can tell the two apart.
+	ParentMsgID string  `json:"parent_msg_id,omitempty"`
+	Association *string `json:"association,omitempty"`
 	Snippet     string
 	rowID       int64
 }

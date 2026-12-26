@@ -543,6 +543,8 @@ func (a *App) storeParsedMessage(ctx context.Context, pm wa.ParsedMessage, optio
 		FileLength:               fileLen,
 		Edited:                   pm.Edited,
 		Revoked:                  pm.Revoked,
+		ParentMsgID:              pm.ParentMsgID,
+		Association:              pm.Association,
 	}); err != nil {
 		return err
 	}
